@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" href="data:," />
-    <script>try{var t=localStorage.getItem("hamclock-theme");if(t==="light"||t==="dark"){document.documentElement.setAttribute("data-theme",t);}}catch(e){}</script>
+    <script>try{var t=localStorage.getItem("hamclock-theme");if(t==="light"||t==="dark"){document.documentElement.setAttribute("data-theme",t);}var s=parseInt(localStorage.getItem("hamclock-text-size"),10);if(s>=16&&s<=40&&s%4===0){document.documentElement.style.fontSize=s+"px";}}catch(e){}</script>
     <title>Accessible HamClock — Visually Inconvenienced Hams</title>
     <style>
       :root {
@@ -82,7 +82,7 @@
         --divider: #767676;
       }
       * { box-sizing: border-box; }
-      html { font-size: 20px; }
+      html { font-size: 1.25rem; }
       body {
         margin: 0;
         background: var(--bg);
@@ -144,6 +144,34 @@
         cursor: pointer;
       }
       button.secondary:hover { background: var(--panel-hover); }
+      button.secondary[disabled] { opacity: 0.6; cursor: not-allowed; }
+      /* Text-size buttons sit in a row beside the theme toggle; they wrap
+       * onto more rows instead of overflowing on a narrow screen. */
+      .text-size-controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        margin: 0.5rem 0;
+      }
+      .text-size-controls button.secondary {
+        flex: 1 1 0;
+        min-width: 0;
+        width: auto;
+        margin: 0;
+      }
+      /* Visually hidden but still read by screen readers: the text-size
+       * announcement line lives here. */
+      .visually-hidden {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        margin: -1px;
+        padding: 0;
+        border: 0;
+        clip: rect(0, 0, 0, 0);
+        overflow: hidden;
+        white-space: nowrap;
+      }
       button.back-link {
         font: inherit;
         cursor: pointer;
@@ -232,6 +260,13 @@
       <h1>Accessible HamClock</h1>
       <p><button type="button" class="secondary" id="theme-toggle">Switch to light mode</button></p>
       <p class="asof">Your light or dark choice is stored on this device only. It is never sent anywhere.</p>
+      <div class="text-size-controls" role="group" aria-label="Text size">
+        <button type="button" class="secondary" id="text-smaller">Smaller text</button>
+        <button type="button" class="secondary" id="text-larger">Larger text</button>
+        <button type="button" class="secondary" id="text-reset">Reset text size</button>
+      </div>
+      <p class="asof">Your text size choice is stored on this device only. It is never sent anywhere.</p>
+      <p class="visually-hidden" id="text-size-status" role="status" aria-live="polite"></p>
 
       <a class="back-link" href="https://m.facebook.com/groups/742838019382868">Back to Visually Inconvenienced Hams on Facebook</a>
       <p class="twin-note">The same core numbers are in the group itself, in the hourly conditions post in the Propagation guide. This page is the live companion: it fetches fresh data in your browser whenever you open it or press refresh. No member ever has to leave the group to get the core information.</p>
@@ -1541,6 +1576,82 @@ if (typeof module !== "undefined" && module.exports) {
       });
     }
   }
+
+  // ---- Text size ------------------------------------------------------------
+  // Three buttons move the root font-size in 4px steps, 16px to 40px,
+  // default 20px. Nearly all text on the page is sized in rem, so it
+  // follows the root size. The choice is stored on this device only
+  // (localStorage, never sent anywhere) and the head script applies a
+  // stored size before first paint, so there is no flash of the wrong
+  // size. Reset returns to 20px and clears the stored choice.
+  var TEXT_SIZE_KEY = "hamclock-text-size";
+  var TEXT_SIZE_MIN = 16;
+  var TEXT_SIZE_MAX = 40;
+  var TEXT_SIZE_STEP = 4;
+  var TEXT_SIZE_DEFAULT = 20;
+
+  function currentTextSize() {
+    var size = parseInt(
+      window.getComputedStyle(document.documentElement).fontSize, 10);
+    if (isNaN(size)) return TEXT_SIZE_DEFAULT;
+    return size;
+  }
+
+  function updateTextSizeButtons(size) {
+    var smaller = $("text-smaller");
+    var larger = $("text-larger");
+    if (smaller) smaller.disabled = size <= TEXT_SIZE_MIN;
+    if (larger) larger.disabled = size >= TEXT_SIZE_MAX;
+  }
+
+  function announceTextSize(size) {
+    var status = $("text-size-status");
+    if (status) status.textContent = "Text size " + size + " pixels";
+  }
+
+  function applyTextSize(size, remember, announce) {
+    if (size < TEXT_SIZE_MIN) size = TEXT_SIZE_MIN;
+    if (size > TEXT_SIZE_MAX) size = TEXT_SIZE_MAX;
+    document.documentElement.style.fontSize = size + "px";
+    updateTextSizeButtons(size);
+    if (announce) announceTextSize(size);
+    if (remember) {
+      try {
+        if (typeof localStorage !== "undefined") {
+          localStorage.setItem(TEXT_SIZE_KEY, String(size));
+        }
+      } catch (e) { /* private mode: the choice just is not remembered */ }
+    }
+  }
+
+  function resetTextSize() {
+    try {
+      if (typeof localStorage !== "undefined") {
+        localStorage.removeItem(TEXT_SIZE_KEY);
+      }
+    } catch (e) { /* private mode: nothing stored to clear */ }
+    applyTextSize(TEXT_SIZE_DEFAULT, false, true);
+  }
+
+  var textSmallerBtn = $("text-smaller");
+  var textLargerBtn = $("text-larger");
+  var textResetBtn = $("text-reset");
+  if (textSmallerBtn) {
+    textSmallerBtn.addEventListener("click", function () {
+      applyTextSize(currentTextSize() - TEXT_SIZE_STEP, true, true);
+    });
+  }
+  if (textLargerBtn) {
+    textLargerBtn.addEventListener("click", function () {
+      applyTextSize(currentTextSize() + TEXT_SIZE_STEP, true, true);
+    });
+  }
+  if (textResetBtn) {
+    textResetBtn.addEventListener("click", resetTextSize);
+  }
+  // The head script already applied any stored size; set the button
+  // states to match it (or the 20px default).
+  updateTextSizeButtons(currentTextSize());
 
   // ---- Close buttons in Facebook's in-app browser ---------------------------
   // No link form reaches the group from inside Facebook's own browser: the
